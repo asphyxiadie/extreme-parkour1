@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from depth_camera import preprocess_depth_m
+from depth_camera import preprocess_depth_m, valid_depth_ratio
 
 
 class VisionWorker:
@@ -55,8 +55,11 @@ def main():
     parser.add_argument('--proprio-topic', default='/parkour/proprio')
     parser.add_argument('--latent-topic', default='/parkour/vision_latent')
     parser.add_argument('--proprio-timeout', type=float, default=0.25)
+    parser.add_argument('--min-valid-depth-ratio', type=float, default=0.15,
+                        help='Reject depth frames with too few measurements in 0.05-2 m')
     args = parser.parse_args()
-    if args.fps < 10 or args.proprio_timeout <= 0:
+    if (args.fps < 10 or args.proprio_timeout <= 0 or
+            not 0 <= args.min_valid_depth_ratio <= 1):
         parser.error('camera FPS must be at least 10 and timeout positive')
 
     import pyrealsense2 as rs
@@ -124,8 +127,13 @@ def main():
                     self.warn('No depth frame')
                     return
                 raw = np.asanyarray(frame.get_data()).astype(np.float32)
+                depth_m = raw * self.scale
+                valid_ratio = valid_depth_ratio(depth_m, self.crop)
+                if valid_ratio < args.min_valid_depth_ratio:
+                    self.warn(f'Depth frame rejected: valid ratio {valid_ratio:.1%}')
+                    return
                 latest = torch.from_numpy(preprocess_depth_m(
-                    raw * self.scale, self.crop)).unsqueeze(0)
+                    depth_m, self.crop)).unsqueeze(0)
                 # Simulation provides the preceding sampled depth frame.
                 depth = self.previous_depth if self.previous_depth is not None else latest
                 self.previous_depth = latest

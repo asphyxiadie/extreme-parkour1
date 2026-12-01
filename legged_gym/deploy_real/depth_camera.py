@@ -8,6 +8,21 @@ import torch
 import torch.nn.functional as F
 
 
+def valid_depth_ratio(depth_m, crop, near_m=0.05, far_m=2.0):
+    """Fraction of cropped pixels with a measured depth in the trained range."""
+    image = np.asarray(depth_m, dtype=np.float32)
+    if image.ndim != 2:
+        raise ValueError('depth must be 2-D')
+    top, bottom, left, right = crop
+    if min(crop) < 0 or top + bottom >= image.shape[0] or left + right >= image.shape[1]:
+        raise ValueError(f'invalid crop {crop} for image {image.shape}')
+    end_y = image.shape[0] - bottom if bottom else image.shape[0]
+    end_x = image.shape[1] - right if right else image.shape[1]
+    cropped = image[top:end_y, left:end_x]
+    return float(np.mean(np.isfinite(cropped) & (cropped >= near_m) &
+                         (cropped <= far_m)))
+
+
 def preprocess_depth_m(depth_m, crop, far_clip=2.0):
     """Match the simulator's clipped bicubic depth normalization.
 
